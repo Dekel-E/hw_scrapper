@@ -133,6 +133,40 @@ def apply_hotel_filter(page, min_price=None, max_price=None):
     
     return True
     
+def fetch_latest_review(page, booking_url):
+    """Fetch the latest user review from hotel detail page"""
+    try:
+        page.goto('https://www.agoda.com' + booking_url, wait_until="domcontentloaded", timeout=15000)
+        random_delay(0.5, 1)
+        
+        # Wait for JavaScript to fully render
+        page.wait_for_load_state("networkidle", timeout=10000)
+        random_delay(0.5, 1)
+        
+        # Scroll down to make reviews visible
+        page.evaluate("window.scrollBy(0, document.body.scrollHeight)")
+        random_delay(1, 2)
+        
+        # Find the first review comment body
+        review_body = page.query_selector("div.Review-comment-body")
+        
+        if review_body:
+            # Get the review title
+            review_title = review_body.query_selector("h4[data-testid='review-title']")
+            title_text = review_title.text_content().strip() if review_title else ""
+            
+            # Get the review content (it's in a p tag, not a div)
+            review_content = review_body.query_selector("p.Review-comment-bodyText")
+            content_text = review_content.text_content().strip() if review_content else ""
+            
+            # Combine title and content
+            full_review = f"{title_text} {content_text}".strip()
+            return full_review if full_review else "N/A"
+        
+        return "N/A"
+    except Exception as e:
+        return "N/A"
+    
 def extract_hotel_info(item, min_price=None, max_price=None):
     """Extract hotel data from page element"""
     try:
@@ -188,7 +222,8 @@ def extract_hotel_info(item, min_price=None, max_price=None):
                     'hotel_name': hotel_name,
                     'hotel_price': hotel_price,
                     'hotel_rating': hotel_rating,
-                    'booking_url': 'https://www.agoda.com'+ booking_url
+                    'booking_url': 'https://www.agoda.com'+ booking_url,
+                    'latest_review': 'N/A'  # Will be fetched separately
                 }
     except Exception as e:
         pass
@@ -297,6 +332,13 @@ def agoda_list_scraping(city_name: str = "", max_hotels: int = None, min_price: 
                 # Scroll through all pages and navigate using the Next button
                 # Also extract hotel information
                 hotel_results = scroll_and_navigate_all_results(page, city_name, max_hotels, min_price, max_price)
+                
+                # After collecting all hotels, fetch reviews for each one
+                if hotel_results:
+                    print("\nFetching latest reviews for each hotel...")
+                    for idx, hotel in enumerate(tqdm(hotel_results, desc="Fetching reviews")):
+                        hotel['latest_review'] = fetch_latest_review(page, hotel['booking_url'].replace('https://www.agoda.com', ''))
+                        print(f"Review fetched for {hotel['hotel_name']}")
             else:
                 hotel_results = []
                 print("No results found after applying filters.")
@@ -327,7 +369,7 @@ def agoda_list_scraping(city_name: str = "", max_hotels: int = None, min_price: 
 if __name__ == "__main__":
     hotels = agoda_list_scraping(
         city_name='Amsterdam', 
-        max_hotels=80,  # Scrape maximum 80 hotels
+        max_hotels=10,  # Scrape maximum 80 hotels
         min_price=20,   # Example minimum price
         max_price=10000  # Example maximum price
     )
