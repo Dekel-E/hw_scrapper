@@ -7,10 +7,14 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 import os
 from tqdm import tqdm
 import pandas as pd
+from transformers import pipeline
 
-# Define user-agents specific to each browser
+# Load user agents
 with open('user_agents.json') as f:
     USER_AGENTS = json.load(f)
+
+# Initialize sentiment analysis pipeline
+sentiment_pipeline = pipeline("sentiment-analysis", model="distilbert-base-uncased-finetuned-sst-2-english")
 
 def visit_agoda_homepage(p, context=None):
     """Start browser and go to Agoda homepage"""
@@ -132,6 +136,20 @@ def apply_hotel_filter(page, min_price=None, max_price=None):
     random_delay(0.2, 0.3)
     
     return True
+
+def analyze_sentiment(review_text):
+    """Analyze sentiment of review text (POSITIVE or NEGATIVE)"""
+    if review_text == "N/A":
+        return "N/A"
+    
+    try:
+        # Truncate review to 512 tokens (model limitation)
+        truncated_review = review_text[:512]
+        result = sentiment_pipeline(truncated_review)
+        sentiment = result[0]['label']  # Returns 'POSITIVE' or 'NEGATIVE'
+        return sentiment
+    except Exception as e:
+        return "N/A"
     
 def fetch_latest_review(page, booking_url):
     """Fetch the latest user review from hotel detail page"""
@@ -339,6 +357,11 @@ def agoda_list_scraping(city_name: str = "", max_hotels: int = None, min_price: 
                     for idx, hotel in enumerate(tqdm(hotel_results, desc="Fetching reviews")):
                         hotel['latest_review'] = fetch_latest_review(page, hotel['booking_url'].replace('https://www.agoda.com', ''))
                         print(f"Review fetched for {hotel['hotel_name']}")
+                    
+                    print("\nAnalyzing sentiment for each review...")
+                    for idx, hotel in enumerate(tqdm(hotel_results, desc="Analyzing sentiment")):
+                        hotel['review_sentiment'] = analyze_sentiment(hotel['latest_review'])
+                        print(f"Sentiment: {hotel['review_sentiment']} for {hotel['hotel_name']}")
             else:
                 hotel_results = []
                 print("No results found after applying filters.")
@@ -369,7 +392,7 @@ def agoda_list_scraping(city_name: str = "", max_hotels: int = None, min_price: 
 if __name__ == "__main__":
     hotels = agoda_list_scraping(
         city_name='Amsterdam', 
-        max_hotels=10,  # Scrape maximum 80 hotels
+        max_hotels=2,  # Scrape maximum 80 hotels
         min_price=20,   # Example minimum price
         max_price=10000  # Example maximum price
     )
